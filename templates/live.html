@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Live Anomaly Detection</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: sans-serif;
+            padding: 30px;
+            background: #f4f4f4;
+        }
+        input {
+            margin-bottom: 10px;
+            padding: 5px;
+        }
+        button {
+            margin-right: 10px;
+        }
+        table {
+            border-collapse: collapse;
+            margin-top: 20px;
+            width: 100%;
+        }
+        th, td {
+            padding: 8px;
+            border: 1px solid #aaa;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <h2>🔴 Live Anomaly Detection</h2>
+
+    <form id="dataForm" onsubmit="event.preventDefault(); sendData();">
+        {% for col in columns %}
+            <label>{{ col }}: </label>
+            <input type="number" name="{{ col }}" step="any" required><br>
+        {% endfor %}
+        <br>
+        <button type="submit">Detect</button>
+        <button type="button" onclick="autofillRandom()">Autofill Random</button>
+        <button type="button" onclick="startAuto()">Start Auto Detection</button>
+        <button type="button" onclick="stopAuto()">Stop</button>
+    </form>
+
+    <h3 id="result" style="margin-top:20px;"></h3>
+
+    <canvas id="liveChart" width="600" height="200"></canvas>
+
+    <h3>📄 Prediction Log</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Time</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody id="logBody">
+        </tbody>
+    </table>
+
+    <script>
+        let chartData = [];
+        let labels = [];
+        let counter = 0;
+        let autoInterval = null;
+
+        const ctx = document.getElementById('liveChart').getContext('2d');
+        const liveChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Anomaly (1) vs Normal (0)',
+                    data: chartData,
+                    borderColor: 'red',
+                    backgroundColor: 'rgba(255,0,0,0.1)',
+                    tension: 0.3
+                }]
+            },
+            options: {
+                scales: {
+                    y: {
+                        min: -0.1,
+                        max: 1.1
+                    }
+                }
+            }
+        });
+
+        async function sendData() {
+            const formData = new FormData(document.getElementById("dataForm"));
+            let data = {};
+            formData.forEach((value, key) => {
+                data[key] = parseFloat(value);
+            });
+
+            const res = await fetch('/predict_live', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            const result = await res.json();
+            const isAnomaly = result.prediction === 1;
+
+            const resultBox = document.getElementById("result");
+            resultBox.innerText = isAnomaly ? "🚨 Anomaly Detected!" : "✅ Normal";
+            resultBox.style.color = isAnomaly ? "red" : "green";
+
+            // Log to chart
+            const timeLabel = new Date().toLocaleTimeString();
+            chartData.push(result.prediction);
+            labels.push(timeLabel);
+            if (chartData.length > 20) {
+                chartData.shift();
+                labels.shift();
+            }
+            liveChart.update();
+
+            // Log to table
+            const row = document.createElement("tr");
+            row.innerHTML = `
+                <td>${++counter}</td>
+                <td>${timeLabel}</td>
+                <td style="color: ${isAnomaly ? 'red' : 'green'}">${isAnomaly ? 'Anomaly' : 'Normal'}</td>
+            `;
+            document.getElementById("logBody").prepend(row);
+        }
+
+        function autofillRandom() {
+            {% for col in columns %}
+                document.getElementsByName('{{ col }}')[0].value = (Math.random() * 100).toFixed(2);
+            {% endfor %}
+        }
+
+        function startAuto() {
+            if (!autoInterval) {
+                autoInterval = setInterval(() => {
+                    autofillRandom();
+                    sendData();
+                }, 3000); // every 3 seconds
+            }
+        }
+
+        function stopAuto() {
+            clearInterval(autoInterval);
+            autoInterval = null;
+        }
+    </script>
+</body>
+</html>
